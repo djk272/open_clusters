@@ -17,6 +17,8 @@ from astropy.time import Time
 from astroquery.ipac.irsa import Irsa
 from astroquery.mast import Mast
 from astroquery.vizier import Vizier
+from spxquery.batch import BatchPipeline, BatchConfig
+from spxquery.core.config import PhotometryConfig
 #from isochrones.mist import MISTIsochroneGrid
 #import ezpadova
 
@@ -53,21 +55,28 @@ for cluster in cluster_names_list:
     # the path to one CSV so far to test, open_clusters/data/out/NGC2682_M67_result_with_membership.csv
     df = pd.read_csv(INPUT_CSV)
 
+    mem_prob_column_name = 'pm_membership_prob'
+
+    mem_prob = df[mem_prob_column_name]
+
+    #Load sources with only >= 90% probabiltiy membership
+    filtered_df = df.loc[(mem_prob > 0.90)]
+
     ra_column_name = 'ra'
 
     dec_column_name = 'dec'
 
     # Find the maximum value of ra
-    ra_max_value = df[ra_column_name].max()
+    ra_max_value = filtered_df[ra_column_name].max()
 
     # Find the minimum value of ra
-    ra_min_value = df[ra_column_name].min()
+    ra_min_value = filtered_df[ra_column_name].min()
 
     # Find the maximum value of dec
-    dec_max_value = df[dec_column_name].max()
+    dec_max_value = filtered_df[dec_column_name].max()
 
     # Find the minimum value of dec
-    dec_min_value = df[dec_column_name].min()
+    dec_min_value = filtered_df[dec_column_name].min()
 
 
     # Find center value for RA
@@ -79,14 +88,20 @@ for cluster in cluster_names_list:
     # Cluster members as a table
     cmember_table = QTable.read(INPUT_CSV)
 
+    
+    mask = cmember_table["pm_membership_prob"] > 0.90
+
+    filter_table = cmember_table[mask]
+
     # RA and Dec values for cluster
-    cmember_ra = cmember_table["ra"]#*u.degree
-    cmember_dec = cmember_table["dec"]#*u.degree
+    cmember_ra = filter_table["ra"]#*u.degree
+    cmember_dec = filter_table["dec"]#*u.degree
+
 
 
     # 1. Define the search center, specify coordinates directly
     center_coord = SkyCoord(ra=center_ra, dec=center_dec, unit='deg', frame='icrs')
-    print(f"Searching around coordinates: {center_coord.ra.deg} RA, {center_coord.dec.deg} Dec\n")
+    print(f"1. Searching around coordinates: {center_coord.ra.deg} RA, {center_coord.dec.deg} Dec\n")
 
     # 2. Define the search radius #Find the radius using the the center which of the 2 differences is larger, that will be the radius for the cone
     #search. (decmax-center_dec), (ramax-center_ra).
@@ -94,14 +109,15 @@ for cluster in cluster_names_list:
 
     # 3. Perform the cone search
     
-    print(f"Cone searching 2MASS All-Sky Point Source Catalog (PSC) for, {cluster}, radius: {radius} \n")
+    print(f"3. Cone searching 2MASS All-Sky Point Source Catalog (PSC) for, {cluster}, radius: {radius} \n")
     # 'catalog' parameter specifies which catalog to search.
     # The 'Cone' spatial parameter indicates a cone search.
     results_table_1 = Irsa.query_region(
         center_coord,
         radius=radius,
         catalog='fp_psc', # Example catalog (2MASS All-Sky Point Source Catalog (PSC))
-        spatial='Cone'
+        spatial='Cone',
+        #columns='j_m,h_m,k_m'
     )
 
     # 4.1 Process the results (results are returned as an Astropy Table)
@@ -113,10 +129,12 @@ for cluster in cluster_names_list:
 
     results_table_1.write(f"{output_path}/{cluster}_fp_psc_output_catalog_search.csv", format='csv', overwrite=True)
 
-    print(f"Found {len(results_table_1)} objects within the fp_psc search radius.\n")
+    print(f"4.1 Found {len(results_table_1)} objects within the fp_psc search radius.\n")
     if len(results_table_1) > 0:
         print("First 5 results:")
         print(f"{results_table_1[:5]['ra', 'dec']}\n") # Display selected columns
+    else:
+        print("No overlapping 2MASS data found.\n")
     #/end of if
 
     # 4.2 import files into astopy table objects
@@ -126,7 +144,7 @@ for cluster in cluster_names_list:
     cone_search_1_ra = cone_search_table_1["ra"]#*u.degree
     cone_search_1_dec = cone_search_table_1["dec"]#*u.degree
 
-    print(f"Cone searching Galex MAST server for, {cluster}, radius: {radius} \n")
+    print(f"4.2 Cone searching Galex MAST server for, {cluster}, radius: {radius} \n")
     # JSON library only supports basic types like strings, integers, and dictionaries. 
     # Complex objects like Quantity (Ra and Dec have units) must be converted to a serializable format 
     # before saving or sending them as JSON. 
@@ -150,10 +168,12 @@ for cluster in cluster_names_list:
 
     results_table_2.write(f"{output_path}/{cluster}_galex_output_catalog_search.csv", format='csv', overwrite=True)
 
-    print(f"Found {len(results_table_2)} objects within the galex search radius.\n")
+    print(f"4.3 Found {len(results_table_2)} objects within the galex search radius.\n")
     if len(results_table_2) > 0:
         print("First 5 results:")
         print(f"{results_table_2[:5]['ra', 'dec']}\n") # Display selected columns
+    else:
+        print("No overlapping Galex data found.\n")
     #/end of if
 
     # 4.4 import files into astopy table objects
@@ -163,7 +183,61 @@ for cluster in cluster_names_list:
     cone_search_2_ra = cone_search_table_2["ra"]#*u.degree
     cone_search_2_dec = cone_search_table_2["dec"]#*u.degree
 
-    iter_list = [cone_search_table_1,cone_search_table_2]
+
+    print(f"4.5. Cone searching FLS SDSS and MIPS Astrometric and Photometric Catalog (V2) for, {cluster}, radius: {radius} \n")
+    # 'catalog' parameter specifies which catalog to search.
+    # The 'Cone' spatial parameter indicates a cone search.
+    results_table_3 = Irsa.query_region(
+        center_coord,
+        radius=radius,
+        catalog='fls_release_v2_photom', # Example catalog (FLS SDSS and MIPS Astrometric and Photometric Catalog (V2))
+        spatial='Cone',
+        
+    )
+
+    # 4.6 Process the results (results are returned as an Astropy Table)
+
+    output_path = INITAL_INPUT_CSV / cluster
+    # Create directory (and parents if needed)
+    # exist_ok=True prevents an error if it already exists
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    results_table_3.write(f"{output_path}/{cluster}_fls_release_v2_photom_output_catalog_search.csv", format='csv', overwrite=True)
+
+    print(f"4.6 Found {len(results_table_3)} objects within the fls_release_v2_photom search radius.\n")
+    if len(results_table_3) > 0:
+        print("First 5 results:")
+        print(f"{results_table_3[:5]['ra', 'dec']}\n") # Display selected columns
+    else:
+        print("No overlapping SDSS data found.\n")
+    #/end of if
+
+    # 4.7 import files into astopy table objects
+    cone_search_table_3 = results_table_3
+
+    # Create objects for RA and Dec
+    cone_search_3_ra = cone_search_table_3["ra"]#*u.degree
+    cone_search_3_dec = cone_search_table_3["dec"]#*u.degree
+
+
+
+    # print(f"TAP query search in SPHEREx for, {cluster}, radius: {radius} \n")
+
+    # config = BatchConfig(
+    # center_ra = center_ra,
+    # center_dec = center_dec,
+    # radius = radius,
+    # #catalog_path = f"{output_path}/{cluster}_spherex_output_catalog_search.csv",
+    # bands=["D3"],
+    # coverage_mode="full",
+    # output_dir = f"{output_path}"
+    # )   
+
+    # # Only query and download, skip processing
+    # pipeline = SPXQueryPipeline(config, pipeline_stages=["query", "download"])
+    # pipeline.run_full_pipeline()
+
+    iter_list = [cone_search_table_1,cone_search_table_2,cone_search_table_3]
     count = 0
 
     try:
@@ -178,17 +252,22 @@ for cluster in cluster_names_list:
                 cone_search_ra = cone_search_1_ra
                 cone_search_dec = cone_search_1_dec
                 cone_search_table = cone_search_table_1
-            else:
+            elif count == 2:
                 catalog = 'galex'
                 cone_search_ra = cone_search_2_ra
                 cone_search_dec = cone_search_2_dec
                 cone_search_table = cone_search_table_2
+            elif count == 3:
+                catalog = 'fls_release_v2_photom'
+                cone_search_ra = cone_search_3_ra
+                cone_search_dec = cone_search_3_dec
+                cone_search_table = cone_search_table_3
             #/end of if
 
-            # 4.5 We can now create a single SkyCoord object to represent all of the sources from our cone search results
+            # 4.8 We can now create a single SkyCoord object to represent all of the sources from our cone search results
             cone_search_coords = SkyCoord(cone_search_ra, cone_search_dec, unit="deg", frame='icrs')
             cmember_coords = SkyCoord(cmember_ra, cmember_dec, unit="deg", frame='icrs')
-            print(f"4.5 Found {len(cone_search_coords)} cone search objects.\n   Found {len(cmember_coords)} cluster member objects.\n")
+            print(f"4.8 Found {len(cone_search_coords)} cone search objects.\n   Found {len(cmember_coords)} cluster member objects.\n")
 
             # 5 matching the catalogs
             max_sep = 2 * u.arcsec
@@ -198,8 +277,10 @@ for cluster in cluster_names_list:
 
             print(f"5. Found {len(catalog_matches)} matched objects between the catalogs.")
             if len(catalog_matches) > 0:
-                print("5. First 5 results:")
+                print("First 5 results:")
                 print(catalog_matches[:5]) # Display selected columns
+            else:
+                print("No catalog matches found.\n")
             #/end of if
 
             # 6 Look at the distribution of separations (in degrees) for all of the cross-matched sources
@@ -221,7 +302,7 @@ for cluster in cluster_names_list:
             # 8 Combine relevant information from both tables, only matched results
             # Adds 'column_to_add' from df2 to df1 where 'id' matches
 
-            catalog_matches = hstack([cmember_table, catalog_matches])
+            catalog_matches = hstack([filter_table, catalog_matches])
 
 
             # 9 Process the results (results are returned as an Astropy Table)
@@ -294,7 +375,7 @@ for cluster in cluster_names_list:
             print(f"11. Median Parallax: {cluster_median} milliarcseconds")
             print(f"11. Distance to Cluster: {distance:.4f} kpc")
 
-            # 11.1 Distance to M13
+            # 11.1 Distance to Cluster
             d = distance * 10**3  # parsecs
 
 
@@ -314,19 +395,13 @@ for cluster in cluster_names_list:
 
             # 11.4 The isochrone data file is broken up into age bins
             log_age = [
+                9.00000,
                 9.30103,
                 9.47712,
                 9.60206,
                 9.69897,
                 9.77815,
                 9.84510,
-                9.90309,
-                9.95424,
-                10.00000,
-                10.04139,
-                10.07918,
-                10.11394,
-                10.14613,
             ]
 
             # 11.5 Setting up a dictionary
@@ -357,12 +432,12 @@ for cluster in cluster_names_list:
 
             # 11.9 Plotting the isochrones
             color = [
-                "brown",
-                "pink",
-                "magenta",
-                "purple",
-                "navy",
-                "darkturquoise",
+                # "brown",
+                # "pink",
+                # "magenta",
+                # "purple",
+                # "navy",
+                # "darkturquoise",
                 "teal",
                 "olive",
                 "green",
@@ -446,8 +521,8 @@ for cluster in cluster_names_list:
                 ax.scatter(FUVmag.value - NUVmag.value, FUVmag.value, marker="o", color="k", linewidth=0, alpha=0.5, s=1)
                 ax.set_xlabel("$FUV - NUV$")
                 ax.set_ylabel("$FUVmag$")
-                ax.set_xlim(-2, 4)
-                ax.set_ylim(20, 4)  # backwards because magnitudes!
+                ax.set_xlim(0, 3)
+                ax.set_ylim(20, 10)  # backwards because magnitudes!
                 ax.legend(fontsize=8)
 
                 fig.tight_layout()

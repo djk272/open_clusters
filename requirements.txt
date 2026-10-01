@@ -16,3 +16,6 @@ regions
 mocpy >= 0.9
 boto3
 scipy
+spxquery
+s3fs "lsdb>=0.8.1"
+pyarrow
