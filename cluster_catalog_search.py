@@ -262,6 +262,11 @@ for cluster in cluster_names_list:
                 cone_search_ra = cone_search_3_ra
                 cone_search_dec = cone_search_3_dec
                 cone_search_table = cone_search_table_3
+            elif count == 4:
+                catalog = 'ztf_dr24_lc-hats'
+                cone_search_ra = cone_search_4_ra
+                cone_search_dec = cone_search_4_dec
+                cone_search_table = cone_search_table_4
             #/end of if
 
             # 4.8 We can now create a single SkyCoord object to represent all of the sources from our cone search results

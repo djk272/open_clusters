@@ -5,8 +5,8 @@ pandas
 pathlib
 matplotlib
 astroquery
-astropy >=5.0
-pyVO >=1.5
+astropy >= 5.0
+pyVO >= 1.5
 requests
 keyring
 bs4
@@ -17,5 +17,6 @@ mocpy >= 0.9
 boto3
 scipy
 spxquery
-s3fs "lsdb>=0.8.1"
+s3fs >= 1.9
+lsdb >= 0.8.1
 pyarrow

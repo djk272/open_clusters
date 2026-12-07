@@ -10,12 +10,13 @@ COPY requirements.txt .
 COPY pm_membership.py .
 COPY cluster_catalog_search.py .
 COPY catalog_match_cluster_members.py .
+COPY ztf_catalog_search.py .
 COPY run.sh .
 
 #Install any requirements
 
-RUN python -m pip install --upgrade pip
-RUN python -m pip install -r requirements.txt
+RUN python -m pip install --no-cache-dir --upgrade pip
+RUN python -m pip install --no-cache-dir -r requirements.txt
 RUN chmod +x run.sh
 
 
@@ -25,8 +26,9 @@ RUN chmod +x run.sh
 #CMD ["./run.sh"]
 
 #CMD [ "python", "./pm_membership.py"]
-CMD [ "python", "./cluster_catalog_search.py" ]
+#CMD [ "python", "./cluster_catalog_search.py" ]
 #CMD [ "python", "./catalog_match_cluster_members.py" ]
+CMD [ "python", "./ztf_catalog_search.py" ]
 
 
 ##For every change to this file you must 
